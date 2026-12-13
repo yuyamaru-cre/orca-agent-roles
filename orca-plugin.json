@@ -219,6 +219,72 @@
           "オン",
           "オフ"
         ]
+      },
+      {
+        "key": "researchAgent",
+        "title": "調査: エージェント",
+        "description": "この役割の作業役として起動するエージェント。",
+        "type": "string",
+        "default": "claude",
+        "enum": [
+          "claude",
+          "codex"
+        ],
+        "enumLabels": [
+          "Claude Code",
+          "Codex"
+        ]
+      },
+      {
+        "key": "researchModel",
+        "title": "調査: モデル",
+        "description": "モデル ID（orca agent models --agent <id> で一覧）。空欄ならエージェント自身の設定のまま。",
+        "type": "string",
+        "default": "",
+        "maxLength": 80,
+        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5"
+      },
+      {
+        "key": "researchEffort",
+        "title": "調査: 推論の強さ",
+        "description": "「変えない」ならエージェント自身の設定のまま。",
+        "type": "string",
+        "default": "default",
+        "enum": [
+          "default",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "enumLabels": [
+          "変えない",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
+        "key": "researchFast",
+        "title": "調査: fast",
+        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code の fast には利用クレジットが必要。",
+        "type": "string",
+        "default": "default",
+        "enum": [
+          "default",
+          "on",
+          "off"
+        ],
+        "enumLabels": [
+          "変えない",
+          "オン",
+          "オフ"
+        ]
       }
     ]
   }

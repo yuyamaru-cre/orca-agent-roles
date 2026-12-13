@@ -1,7 +1,8 @@
 export const ROLES = {
   implement: 'implement',
   'verify-ui': 'verifyUi',
-  'env-setup': 'envSetup'
+  'env-setup': 'envSetup',
+  research: 'research'
 } as const
 
 export type RoleId = keyof typeof ROLES

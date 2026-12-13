@@ -66,5 +66,5 @@ test('the role table lists every role with its launch marker', () => {
     fast: 'on',
     launchModel: 'role:verify-ui'
   })
-  assert.deepEqual(Object.keys(roleTable({}).roles), ['implement', 'verify-ui', 'env-setup'])
+  assert.deepEqual(Object.keys(roleTable({}).roles), ['implement', 'verify-ui', 'env-setup', 'research'])
 })

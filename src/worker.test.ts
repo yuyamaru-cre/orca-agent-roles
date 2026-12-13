@@ -25,7 +25,8 @@ test('publishes the role table and passes unmarked launches through', async () =
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, 'utf8')).roles), [
     'implement',
     'verify-ui',
-    'env-setup'
+    'env-setup',
+    'research'
   ])
   await worker.deactivate()
 })
