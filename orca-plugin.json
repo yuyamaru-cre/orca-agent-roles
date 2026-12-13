@@ -16,6 +16,14 @@
     }
   ],
   "contributes": {
+    "panels": [
+      {
+        "id": "roles",
+        "title": "Agent Roles",
+        "icon": "bot",
+        "entry": "panel/index.html"
+      }
+    ],
     "hooks": [
       {
         "event": "agent.launch.before"
@@ -30,11 +38,15 @@
         "default": "codex",
         "enum": [
           "claude",
-          "codex"
+          "codex",
+          "opencode",
+          "antigravity"
         ],
         "enumLabels": [
-          "Claude Code",
-          "Codex"
+          "Claude",
+          "Codex",
+          "OpenCode",
+          "Antigravity"
         ]
       },
       {
@@ -44,7 +56,7 @@
         "type": "string",
         "default": "",
         "maxLength": 80,
-        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5"
+        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5 / gemini-4-neon"
       },
       {
         "key": "implementEffort",
@@ -74,7 +86,7 @@
       {
         "key": "implementFast",
         "title": "実装: fast",
-        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code の fast には利用クレジットが必要。",
+        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code / Codex のみ対応（Claude Code の fast には利用クレジットが必要）。",
         "type": "string",
         "default": "default",
         "enum": [
@@ -96,11 +108,15 @@
         "default": "claude",
         "enum": [
           "claude",
-          "codex"
+          "codex",
+          "opencode",
+          "antigravity"
         ],
         "enumLabels": [
-          "Claude Code",
-          "Codex"
+          "Claude",
+          "Codex",
+          "OpenCode",
+          "Antigravity"
         ]
       },
       {
@@ -110,7 +126,7 @@
         "type": "string",
         "default": "",
         "maxLength": 80,
-        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5"
+        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5 / gemini-4-neon"
       },
       {
         "key": "verifyUiEffort",
@@ -140,7 +156,7 @@
       {
         "key": "verifyUiFast",
         "title": "検証（画面操作）: fast",
-        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code の fast には利用クレジットが必要。",
+        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code / Codex のみ対応（Claude Code の fast には利用クレジットが必要）。",
         "type": "string",
         "default": "default",
         "enum": [
@@ -162,11 +178,15 @@
         "default": "codex",
         "enum": [
           "claude",
-          "codex"
+          "codex",
+          "opencode",
+          "antigravity"
         ],
         "enumLabels": [
-          "Claude Code",
-          "Codex"
+          "Claude",
+          "Codex",
+          "OpenCode",
+          "Antigravity"
         ]
       },
       {
@@ -176,7 +196,7 @@
         "type": "string",
         "default": "",
         "maxLength": 80,
-        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5"
+        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5 / gemini-4-neon"
       },
       {
         "key": "envSetupEffort",
@@ -206,7 +226,7 @@
       {
         "key": "envSetupFast",
         "title": "環境構築: fast",
-        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code の fast には利用クレジットが必要。",
+        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code / Codex のみ対応（Claude Code の fast には利用クレジットが必要）。",
         "type": "string",
         "default": "default",
         "enum": [
@@ -228,11 +248,15 @@
         "default": "claude",
         "enum": [
           "claude",
-          "codex"
+          "codex",
+          "opencode",
+          "antigravity"
         ],
         "enumLabels": [
-          "Claude Code",
-          "Codex"
+          "Claude",
+          "Codex",
+          "OpenCode",
+          "Antigravity"
         ]
       },
       {
@@ -242,7 +266,7 @@
         "type": "string",
         "default": "",
         "maxLength": 80,
-        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5"
+        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5 / gemini-4-neon"
       },
       {
         "key": "researchEffort",
@@ -272,7 +296,7 @@
       {
         "key": "researchFast",
         "title": "調査: fast",
-        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code の fast には利用クレジットが必要。",
+        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code / Codex のみ対応（Claude Code の fast には利用クレジットが必要）。",
         "type": "string",
         "default": "default",
         "enum": [

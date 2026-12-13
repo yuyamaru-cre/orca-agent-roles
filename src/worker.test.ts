@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mountWorker, test } from 'orca/testing'
@@ -29,4 +29,30 @@ test('publishes the role table and passes unmarked launches through', async () =
     'research'
   ])
   await worker.deactivate()
+})
+
+test('panel requests list agents and models through the orca CLI', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-roles-cli-'))
+  process.env.ORCA_AGENT_ROLES_DIR = dir
+  const fake = join(dir, 'fake-orca.mjs')
+  writeFileSync(
+    fake,
+    `const a = process.argv.slice(2).join(' ')
+const result = a.startsWith('agent installed') ? { agents: [{ id: 'codex', name: 'Codex', default: true }] }
+  : { agent: process.argv[4], models: [{ id: 'gpt-x', label: 'GPT X', isDefault: true, efforts: [] }] }
+console.log(JSON.stringify({ ok: true, result }))
+`
+  )
+  process.env.ORCA_CLI_COMMAND = `"${process.execPath}" "${fake}"`
+  const worker = await mountWorker(main)
+  try {
+    assert.deepEqual(await worker.request('getAgents'), [{ id: 'codex', name: 'Codex', default: true }])
+    assert.deepEqual(await worker.request('getModels', { agent: 'codex' }), [
+      { id: 'gpt-x', label: 'GPT X', isDefault: true, efforts: [] }
+    ])
+    await assert.rejects(() => worker.request('getModels', {}))
+  } finally {
+    delete process.env.ORCA_CLI_COMMAND
+    await worker.deactivate()
+  }
 })

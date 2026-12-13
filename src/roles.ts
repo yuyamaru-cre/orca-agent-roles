@@ -54,7 +54,7 @@ function launchArgs(
   if (config.fast !== 'default') {
     if (agent === 'codex') {
       args.push('-c', `service_tier=${config.fast === 'on' ? 'priority' : 'default'}`)
-    } else {
+    } else if (agent === 'claude') {
       args.push('--settings')
       paths.push(claudeFast[config.fast])
     }

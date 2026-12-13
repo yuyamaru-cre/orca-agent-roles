@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { listAgents, modelCache, runCli } from './agents'
 import { rewriteLaunch, roleTable, type Settings } from './roles'
 
 // `roles.json` is what coordinators read to pick the agent for a role before they launch it.
@@ -29,6 +30,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   void publish()
   orca.settings.onDidChange(() => void publish())
+
+  const models = modelCache(runCli)
+  orca.panels.handle('getAgents', () => listAgents(runCli))
+  orca.panels.handle('getModels', (input) => {
+    const { agent, refresh } = (input ?? {}) as { agent?: unknown; refresh?: unknown }
+    if (typeof agent !== 'string') {
+      throw Object.assign(new Error('getModels needs { agent }'), { code: 'invalid_params' })
+    }
+    return models(agent, refresh === true)
+  })
 
   orca.hooks.on('agent.launch.before', async (event, next) => {
     const result = rewriteLaunch(

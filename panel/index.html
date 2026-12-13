@@ -1,0 +1,198 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+        font: 13px system-ui, sans-serif;
+        color: var(--orca-foreground);
+        background: var(--orca-background);
+      }
+      header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+      h1 { font-size: 14px; font-weight: 600; margin: 0; flex: 1; }
+      h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+      section {
+        border: 1px solid var(--orca-border, rgba(127, 127, 127, 0.3));
+        border-radius: 6px;
+        padding: 10px;
+        margin-bottom: 10px;
+      }
+      label { display: block; margin-bottom: 8px; }
+      label > span { display: block; font-size: 12px; opacity: 0.75; margin-bottom: 3px; }
+      select, input, button {
+        font: inherit;
+        color: inherit;
+        background: var(--orca-input-background, transparent);
+        border: 1px solid var(--orca-border, rgba(127, 127, 127, 0.4));
+        border-radius: 4px;
+        padding: 3px 6px;
+        box-sizing: border-box;
+      }
+      select, input { width: 100%; }
+      input { margin-bottom: 4px; }
+      button { cursor: pointer; }
+      select:disabled { opacity: 0.5; }
+      .note { font-size: 11px; opacity: 0.7; margin-top: 2px; }
+      #status { font-size: 12px; opacity: 0.8; min-height: 1.4em; margin-bottom: 8px; }
+      #status.error { color: var(--orca-error, #d33); opacity: 1; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Agent Roles</h1>
+      <button id="reload" type="button">一覧を再読み込み</button>
+    </header>
+    <div id="status"></div>
+    <div id="roles"></div>
+    <script>
+      const ROLES = [
+        ['implement', '実装'],
+        ['verifyUi', '検証（画面操作）'],
+        ['envSetup', '環境構築'],
+        ['research', '調査']
+      ]
+      const STANDARD_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+      const FAST_AGENTS = ['claude', 'codex']
+      const statusEl = document.getElementById('status')
+      const rolesEl = document.getElementById('roles')
+      let agents = []
+      let settings = {}
+      const models = new Map()
+
+      const setStatus = (text, error = false) => {
+        statusEl.textContent = text
+        statusEl.className = error ? 'error' : ''
+      }
+      const el = (tag, props = {}, children = []) => {
+        const node = Object.assign(document.createElement(tag), props)
+        node.append(...children)
+        return node
+      }
+      const option = (value, text, selected) => el('option', { value, textContent: text, selected })
+
+      async function loadModels(agent, refresh = false) {
+        if (!refresh && models.has(agent)) return models.get(agent)
+        try {
+          const list = await orca.plugin.request('getModels', { agent, refresh })
+          models.set(agent, list)
+          return list
+        } catch (error) {
+          setStatus(`${agent} のモデル一覧を取得できませんでした: ${error.message}`, true)
+          return []
+        }
+      }
+
+      async function save(key, value) {
+        if (settings[key] === value) return
+        setStatus('保存中…')
+        try {
+          await orca.settings.set(key, value)
+          settings[key] = value
+          setStatus('保存しました（roles.json に反映）')
+        } catch (error) {
+          setStatus(`保存できませんでした（${key}）: ${error.message}`, true)
+          render()
+        }
+      }
+
+      function renderRole(key, title, list) {
+        const agent = settings[`${key}Agent`] || ''
+        const model = settings[`${key}Model`] || ''
+        const effort = settings[`${key}Effort`] || 'default'
+        const fast = settings[`${key}Fast`] || 'default'
+
+        const agentSelect = el('select', {}, agents.map((a) => option(a.id, a.name, a.id === agent)))
+        if (!agents.some((a) => a.id === agent)) agentSelect.prepend(option(agent, `${agent || '(未設定)'}（一覧に無い）`, true))
+        agentSelect.onchange = async () => {
+          await save(`${key}Agent`, agentSelect.value)
+          await save(`${key}Model`, '')
+          render()
+        }
+
+        const filter = el('input', { type: 'search', placeholder: `モデルを検索（${list.length} 件）` })
+        const modelSelect = el('select')
+        const fillModels = () => {
+          const q = filter.value.trim().toLowerCase()
+          const shown = list.filter((m) => m.id === model || !q || `${m.id} ${m.label}`.toLowerCase().includes(q))
+          modelSelect.replaceChildren(option('', '変えない（デフォルト）', model === ''))
+          if (model && !list.some((m) => m.id === model)) modelSelect.append(option(model, `${model}（一覧に無い）`, true))
+          for (const m of shown) modelSelect.append(option(m.id, m.label === m.id ? m.id : `${m.label} — ${m.id}`, m.id === model))
+        }
+        fillModels()
+        filter.oninput = fillModels
+        modelSelect.onchange = async () => {
+          await save(`${key}Model`, modelSelect.value)
+          render()
+        }
+
+        const current = list.find((m) => m.id === model)
+        const efforts = current && current.efforts.length
+          ? current.efforts.map((e) => [e.value, e.label])
+          : STANDARD_EFFORTS.map((e) => [e, e])
+        if (effort !== 'default' && !efforts.some(([v]) => v === effort)) efforts.push([effort, `${effort}（一覧に無い）`])
+        const effortSelect = el('select', {}, [
+          option('default', '変えない', effort === 'default'),
+          ...efforts.map(([v, l]) => option(v, l, v === effort))
+        ])
+        effortSelect.onchange = () => save(`${key}Effort`, effortSelect.value)
+
+        const fastSupported = FAST_AGENTS.includes(agent)
+        const fastSelect = el('select', { disabled: !fastSupported }, [
+          option('default', '変えない', fast === 'default'),
+          option('on', 'オン', fast === 'on'),
+          option('off', 'オフ', fast === 'off')
+        ])
+        fastSelect.onchange = () => save(`${key}Fast`, fastSelect.value)
+
+        const field = (text, ...nodes) => el('label', {}, [el('span', { textContent: text }), ...nodes])
+        return el('section', {}, [
+          el('h2', { textContent: title }),
+          field('エージェント', agentSelect),
+          field('モデル', filter, modelSelect),
+          field('推論の強さ', effortSelect),
+          field('fast', fastSelect, el('div', {
+            className: 'note',
+            textContent: fastSupported ? 'Claude Code の fast には利用クレジットが必要です。' : 'Claude / Codex のみ有効です。'
+          }))
+        ])
+      }
+
+      let renderId = 0
+      async function render() {
+        const id = ++renderId
+        const lists = await Promise.all(ROLES.map(([key]) => {
+          const agent = settings[`${key}Agent`]
+          return agent ? loadModels(agent) : []
+        }))
+        if (id !== renderId) return
+        rolesEl.replaceChildren(...ROLES.map(([key, title], i) => renderRole(key, title, lists[i])))
+      }
+
+      async function reload(refresh) {
+        setStatus('読み込み中…')
+        try {
+          settings = await orca.settings.get()
+          agents = await orca.plugin.request('getAgents')
+          if (refresh) {
+            models.clear()
+            const used = [...new Set(ROLES.map(([key]) => settings[`${key}Agent`]).filter(Boolean))]
+            await Promise.all(used.map((agent) => loadModels(agent, true)))
+          }
+          await render()
+          if (!statusEl.classList.contains('error')) setStatus(refresh ? '一覧を更新しました' : '')
+        } catch (error) {
+          setStatus(`読み込めませんでした: ${error.message}`, true)
+        }
+      }
+
+      document.getElementById('reload').onclick = () => reload(true)
+      orca.settings.onDidChange(async () => {
+        settings = await orca.settings.get()
+        render()
+      })
+      void reload(false)
+    </script>
+  </body>
+</html>

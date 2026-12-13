@@ -68,3 +68,12 @@ test('the role table lists every role with its launch marker', () => {
   })
   assert.deepEqual(Object.keys(roleTable({}).roles), ['implement', 'verify-ui', 'env-setup', 'research'])
 })
+
+test('an antigravity role gets its model and effort but no fast flag', () => {
+  for (const fast of ['on', 'off']) {
+    const ag = { researchAgent: 'antigravity', researchModel: 'gemini-4-neon', researchEffort: 'high', researchFast: fast }
+    assert.deepEqual(rewriteLaunch('antigravity', "antigravity '--model' 'role:research'", ag, FAST), {
+      command: "antigravity '--model' 'gemini-4-neon' '--effort' 'high'"
+    })
+  }
+})
