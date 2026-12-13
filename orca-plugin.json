@@ -1,0 +1,225 @@
+{
+  "manifestVersion": 2,
+  "id": "agent-roles",
+  "name": "Agent Roles",
+  "version": "0.1.0",
+  "description": "Starts Orca workers with the agent, model, effort and fast setting chosen per role in Settings.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    }
+  ],
+  "contributes": {
+    "hooks": [
+      {
+        "event": "agent.launch.before"
+      }
+    ],
+    "settings": [
+      {
+        "key": "implementAgent",
+        "title": "実装: エージェント",
+        "description": "この役割の作業役として起動するエージェント。",
+        "type": "string",
+        "default": "codex",
+        "enum": [
+          "claude",
+          "codex"
+        ],
+        "enumLabels": [
+          "Claude Code",
+          "Codex"
+        ]
+      },
+      {
+        "key": "implementModel",
+        "title": "実装: モデル",
+        "description": "モデル ID（orca agent models --agent <id> で一覧）。空欄ならエージェント自身の設定のまま。",
+        "type": "string",
+        "default": "",
+        "maxLength": 80,
+        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5"
+      },
+      {
+        "key": "implementEffort",
+        "title": "実装: 推論の強さ",
+        "description": "「変えない」ならエージェント自身の設定のまま。",
+        "type": "string",
+        "default": "default",
+        "enum": [
+          "default",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "enumLabels": [
+          "変えない",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
+        "key": "implementFast",
+        "title": "実装: fast",
+        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code の fast には利用クレジットが必要。",
+        "type": "string",
+        "default": "default",
+        "enum": [
+          "default",
+          "on",
+          "off"
+        ],
+        "enumLabels": [
+          "変えない",
+          "オン",
+          "オフ"
+        ]
+      },
+      {
+        "key": "verifyUiAgent",
+        "title": "検証（画面操作）: エージェント",
+        "description": "この役割の作業役として起動するエージェント。",
+        "type": "string",
+        "default": "claude",
+        "enum": [
+          "claude",
+          "codex"
+        ],
+        "enumLabels": [
+          "Claude Code",
+          "Codex"
+        ]
+      },
+      {
+        "key": "verifyUiModel",
+        "title": "検証（画面操作）: モデル",
+        "description": "モデル ID（orca agent models --agent <id> で一覧）。空欄ならエージェント自身の設定のまま。",
+        "type": "string",
+        "default": "",
+        "maxLength": 80,
+        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5"
+      },
+      {
+        "key": "verifyUiEffort",
+        "title": "検証（画面操作）: 推論の強さ",
+        "description": "「変えない」ならエージェント自身の設定のまま。",
+        "type": "string",
+        "default": "default",
+        "enum": [
+          "default",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "enumLabels": [
+          "変えない",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
+        "key": "verifyUiFast",
+        "title": "検証（画面操作）: fast",
+        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code の fast には利用クレジットが必要。",
+        "type": "string",
+        "default": "default",
+        "enum": [
+          "default",
+          "on",
+          "off"
+        ],
+        "enumLabels": [
+          "変えない",
+          "オン",
+          "オフ"
+        ]
+      },
+      {
+        "key": "envSetupAgent",
+        "title": "環境構築: エージェント",
+        "description": "この役割の作業役として起動するエージェント。",
+        "type": "string",
+        "default": "codex",
+        "enum": [
+          "claude",
+          "codex"
+        ],
+        "enumLabels": [
+          "Claude Code",
+          "Codex"
+        ]
+      },
+      {
+        "key": "envSetupModel",
+        "title": "環境構築: モデル",
+        "description": "モデル ID（orca agent models --agent <id> で一覧）。空欄ならエージェント自身の設定のまま。",
+        "type": "string",
+        "default": "",
+        "maxLength": 80,
+        "placeholder": "例: gpt-6.3-astra / claude-opus-5-5"
+      },
+      {
+        "key": "envSetupEffort",
+        "title": "環境構築: 推論の強さ",
+        "description": "「変えない」ならエージェント自身の設定のまま。",
+        "type": "string",
+        "default": "default",
+        "enum": [
+          "default",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "enumLabels": [
+          "変えない",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
+        "key": "envSetupFast",
+        "title": "環境構築: fast",
+        "description": "「変えない」ならエージェント自身の設定のまま。Claude Code の fast には利用クレジットが必要。",
+        "type": "string",
+        "default": "default",
+        "enum": [
+          "default",
+          "on",
+          "off"
+        ],
+        "enumLabels": [
+          "変えない",
+          "オン",
+          "オフ"
+        ]
+      }
+    ]
+  }
+}
