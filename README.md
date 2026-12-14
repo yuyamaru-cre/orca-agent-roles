@@ -6,7 +6,22 @@ An Orca plugin that starts workers with the agent, model, reasoning effort and f
 - A coordinator launches a terminal agent with `--model role:<id>`; the `agent.launch.before` hook replaces that marker with the role's settings. Chat launches are not hooked.
 - The worker writes `~/.config/orca-agent-roles/roles.json` (the role table coordinators read) and two Claude Code settings files used to switch fast mode.
 
-Load on a machine with `orca plugin dev load <this folder>`; test with `orca plugin test <this folder>`.
+## Install
+
+Requires Orca 1.4.248 or later.
+
+1. Run:
+
+   ```sh
+   orca plugin install yuyamaru-cre/orca-agent-roles
+   ```
+
+   The plugin runs code, so the first run stops with `approval_required`. It lists what the plugin is granted and prints the same command with `--approve <fingerprint>`. Review it, then run that command.
+2. Open the **Agent Roles** panel from Orca's sidebar (bot icon) and choose the agent, model, reasoning effort and fast setting for each role.
+
+Without a version, Orca installs the newest `vX.Y.Z` tag. To update later, run `orca plugin update <plugin-key>` (the key is shown by `orca plugin list`); to remove it, run `orca plugin uninstall <plugin-key>`.
+
+For development, load a local checkout with `orca plugin dev load <this folder>`; test with `orca plugin test <this folder>`.
 
 The agent choices in Settings come from the agents configured in Orca. To refresh them, run `node sync-agents.mjs` (it reads `orca agent installed --json`, or `$ORCA_CLI_COMMAND` if set, and updates `orca-plugin.json`), then `orca plugin dev reload`.
 
