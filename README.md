@@ -45,7 +45,7 @@ To start a role's worker:
 2. Run `orca agent launch --environment local --agent <agent> --worktree <selector> --surface terminal --model <launchModel> --json` and take `outcome.handle`. The plugin swaps `<launchModel>` for the role's settings, and only on a terminal launch; pass `--model` exactly as read and leave `--effort` out.
 3. Run `orca terminal wait --terminal <handle> --for tui-idle`.
 4. Run `orca orchestration worker-start --environment local --spec-file <file> --terminal <handle>`.
-5. Once you have verified the worker's report, run `orca terminal close --terminal <handle>`. Orca keeps a terminal started this way open until you close it.
+5. Once you have verified the worker's report, run `orca terminal close --terminal <handle> --tab`. Orca keeps a terminal started this way open until you close it, and without `--tab` the command closes only the pane, not its tab.
 
 Run these `orca` commands as ordinary commands; request escalated permissions only after a command fails with `runtime_access_denied`.
 
