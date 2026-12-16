@@ -30,7 +30,7 @@ A catalog install updates automatically, and Orca shows a notice when it does. A
 
 ## Coordinator instructions
 
-The plugin only applies a role's settings when a coordinator agent launches a worker with that role's marker. Add the block below to the instructions file of the agent you use as coordinator (for example `CLAUDE.md` for Claude Code or `AGENTS.md` for Codex).
+Coordinators read the role table and pass each role's agent, model and reasoning effort to Orca when they start a worker; the worker starts without a terminal tab. Add the block below to the instructions file of the agent you use as coordinator (for example `CLAUDE.md` for Claude Code or `AGENTS.md` for Codex).
 
 ````markdown
 ## Orca Worker Roles
@@ -48,15 +48,14 @@ A dispatched worker (its prompt carries Task and Dispatch IDs) does its task its
 
 To start a role's worker:
 
-1. Read the role's `agent` and `launchModel` from the role table.
-2. Run `orca agent launch --environment local --agent <agent> --worktree <selector> --surface terminal --model <launchModel> --json` and take `outcome.handle`. The plugin swaps `<launchModel>` for the role's settings, and only on a terminal launch; pass `--model` exactly as read and leave `--effort` out.
-3. Run `orca terminal wait --terminal <handle> --for tui-idle`.
-4. Run `orca orchestration worker-start --environment local --spec-file <file> --terminal <handle>`.
-5. Once you have verified the worker's report, run `orca terminal close --terminal <handle> --tab`. Orca keeps a terminal started this way open until you close it, and without `--tab` the command closes only the pane, not its tab.
+1. Read the role's `agent`, `model`, and `effort` from the role table.
+2. Write the task to a file and run `orca orchestration worker-start --environment local --worktree <selector> --agent <agent> --model <model> --effort <effort> --spec-file <file> --task-title "<short title>" --json`. Leave out `--model` when the role's `model` is empty, and leave out `--effort` when it is `default` or when `--model` is left out. Never pass `--terminal` or the role's `launchModel` (`role:<id>`); the plugin applies `launchModel` only to terminal launches.
+3. The worker runs without a terminal tab. Read its output with `orca orchestration worker-read --dispatch <dispatch_id> --source transcript`; `orca terminal` commands do not work on it.
+4. The worker closes on its own after it reports. Add `--keep-open` only when the user will keep talking to it.
+
+The role's `fast` setting is not applied this way: the worker takes fast from Orca's chat defaults for its agent and model.
 
 Run these `orca` commands as ordinary commands; request escalated permissions only after a command fails with `runtime_access_denied`.
-
-If the launch fails with `agent_session_operation_unknown`, the plugin may have refused it; Orca does not pass the plugin's reason on, and `--retry-launch` only repeats the same failure. Run `orca plugin logs <plugin-key>` (the key `orca plugin list` shows for Agent Roles) and read the last line starting `Agent Roles:`. If that line says the role is set to another agent, the role table changed after you read it: read it again and launch once more with its current values. For any other refusal, report that line to the user and stop.
 ````
 
 For development, load a local checkout with `orca plugin dev load <this folder>`; test with `orca plugin test <this folder>`.
