@@ -5,6 +5,7 @@ An Orca plugin that starts workers with the agent, model, reasoning effort and f
 - Roles: `implement`, `verify-ui`, `env-setup`, `research`.
 - A coordinator launches a terminal agent with `--model role:<id>`; the `agent.launch.before` hook replaces that marker with the role's settings. Chat launches are not hooked.
 - The worker writes `~/.config/orca-agent-roles/roles.json` (the role table coordinators read) and two Claude Code settings files used to switch fast mode.
+- Every 60 seconds the worker cleans up what finished workers leave open (see [Cleanup](#cleanup)).
 
 ## Install
 
@@ -73,3 +74,50 @@ The plugin adds an **Agent Roles** sidebar panel (bot icon in Orca's sidebar). O
 - the reasoning effort (the model's own efforts when known, otherwise the standard list) and fast (Claude / Codex only).
 
 Changes save to the plugin's settings at once, and the worker rewrites `roles.json`. "一覧を再読み込み" refetches the agent and model lists. An agent the panel lists but the manifest's `enum` does not is refused on save; run `node sync-agents.mjs` to add it.
+
+## Cleanup
+
+Orca leaves two things open after a worker finishes:
+
+- A worker that sends `worker_done` while a background command it started is still running loses its automatic release. Once the command ends, it stays `reclaimable` with no `autoReleaseAt` for good.
+- Tabs a worker opens in Orca's built-in browser (`orca tab create`, or a click that opens a popup) are not closed on release, and Orca does not record which worker opened a tab.
+
+Every 60 seconds (one pass at a time; errors go to `orca plugin logs`, nothing is thrown) the worker:
+
+1. Pages through `orca orchestration worker-list --json --full` (all Runs) and runs `orca orchestration worker-release --dispatch <id> --json` for each worker that is `succeeded` or `failed`, `reclaimable`, has no `autoReleaseAt` and no retained reason, and whose process has exited. A worker whose process is still `live` (for example a dev server) or that is kept open is never touched.
+2. Reads the tab ledger and, for entries whose worker is released or no longer listed, reads `orca tab list --worktree all --json` once. An entry whose tab is not listed (for example a popup Orca closed with its parent) is removed without a close; for a listed one it runs `orca tab close --page <browserPageId> --json` and removes the entry once the tab is closed or Orca answers `browser_tab_not_found` (unloaded tabs in hidden worktrees cannot be closed and are dropped). If the tab list fails, the pass leaves every entry alone. A tab that is not in the ledger is never closed.
+
+### Tab ledger hook
+
+`hooks/tab-ledger.mjs` is a Claude Code / Codex `PreToolUse` + `PostToolUse` hook (Node.js) that writes the ledger. It does anything only inside an Orca chat worker (`ORCA_TERMINAL_HANDLE` starts with `structworker_`) and only for a shell command that runs `orca` (or `$ORCA_CLI_COMMAND`) with a browser verb that can open a tab (`tab create`, `goto`, `click`, `keypress`, `exec`, `eval`, …). For those it snapshots `orca tab list --worktree all --json` before the command, compares after it, also takes `browserPageId`s from the command output (`tab create`, `effects.newTabs`), and writes one file per tab to `~/.config/orca-agent-roles/tab-ledger/<browserPageId>.json` (`$ORCA_AGENT_ROLES_DIR` overrides the directory) with the worker handle, `ORCA_AGENT_SESSION_ID`, worktree and time. It prints nothing, exits 0 on every error, and gives up after 15 seconds, so it never blocks a tool call.
+
+Copy `hooks/tab-ledger.mjs` somewhere stable (for example `~/.claude/hooks/orca_tab_ledger.mjs`) and register it for both events. The `case` wrapper keeps every other session from starting Node.
+
+Claude Code (`~/.claude/settings.json`):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "timeout": 20, "command": "case \"${ORCA_TERMINAL_HANDLE-}\" in structworker_*) exec node \"$HOME/.claude/hooks/orca_tab_ledger.mjs\";; *) cat >/dev/null;; esac" }] }],
+    "PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "timeout": 20, "command": "case \"${ORCA_TERMINAL_HANDLE-}\" in structworker_*) exec node \"$HOME/.claude/hooks/orca_tab_ledger.mjs\";; *) cat >/dev/null;; esac" }] }]
+  }
+}
+```
+
+Codex (`~/.codex/config.toml`; Orca copies these hooks into the Codex home it runs chat workers with):
+
+```toml
+[[hooks.PreToolUse]]
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = '''case "${ORCA_TERMINAL_HANDLE-}" in structworker_*) exec node "$HOME/.claude/hooks/orca_tab_ledger.mjs";; *) cat >/dev/null;; esac'''
+timeout = 20
+
+[[hooks.PostToolUse]]
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = '''case "${ORCA_TERMINAL_HANDLE-}" in structworker_*) exec node "$HOME/.claude/hooks/orca_tab_ledger.mjs";; *) cat >/dev/null;; esac'''
+timeout = 20
+```
+
+Codex runs a new hook only after it is trusted: approve both in Codex's `/hooks`, or write the hash Codex reports (`codex app-server` method `hooks/list`, field `currentHash`) to `hooks.state."<key>".trusted_hash`. The wrapper is POSIX `sh`; on Windows leave the hook unregistered (cleanup then only releases workers).

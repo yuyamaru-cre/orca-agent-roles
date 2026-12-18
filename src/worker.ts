@@ -3,14 +3,19 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { listAgents, modelCache, runCli } from './agents'
+import { startJanitor } from './janitor'
 import { rewriteLaunch, roleTable, type Settings } from './roles'
 
 // `roles.json` is what coordinators read to pick the agent for a role before they launch it.
 const outputDir = (): string =>
   process.env.ORCA_AGENT_ROLES_DIR || join(homedir(), '.config', 'orca-agent-roles')
 
+let stopJanitor: (() => void) | undefined
+
 export default function activate(orca: OrcaWorkerApi): void {
   const dir = outputDir()
+  // Releases settled workers Orca no longer auto-releases and closes the tabs they opened (see hooks/tab-ledger.mjs).
+  stopJanitor = startJanitor(runCli, join(dir, 'tab-ledger'), (m) => orca.log(m)).stop
   const claudeFast = {
     on: join(dir, 'claude-fast-on.json'),
     off: join(dir, 'claude-fast-off.json')
@@ -56,4 +61,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     orca.log(`${event.agent}: ${event.command} -> ${result.command}`)
     return next({ ...event, command: result.command })
   })
+}
+
+export function deactivate(): void {
+  stopJanitor?.()
+  stopJanitor = undefined
 }

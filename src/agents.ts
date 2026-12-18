@@ -19,8 +19,12 @@ export const runCli: RunCli = (args) =>
     exec(
       `${cli} ${args}`,
       { encoding: 'utf8', env, maxBuffer: 16 * 1024 * 1024, windowsHide: true },
-      (error, stdout, stderr) =>
-        error ? reject(new Error(`${cli} ${args} failed: ${stderr || error.message}`)) : resolve(stdout)
+      (error, stdout, stderr) => {
+        if (!error) return resolve(stdout)
+        // `--json` errors such as browser_tab_not_found arrive on stdout.
+        const detail = [stderr, stdout].map((s) => (s || '').trim()).filter(Boolean).join('\n').slice(0, 2000)
+        reject(new Error(`${cli} ${args} failed: ${detail || error.message}`))
+      }
     )
   })
 
