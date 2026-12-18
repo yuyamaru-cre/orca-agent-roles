@@ -55,6 +55,8 @@ To start a role's worker:
 
 The role's `fast` setting is not applied this way: the worker takes fast from Orca's chat defaults for its agent and model.
 
+Never switch the user's view in Orca unless the user asked for it: do not run `orca worktree activate`, `orca terminal switch`, or any command with `--focus` or `--activate`, and do not tell a worker to. Drive Orca's built-in browser with `orca tab create` and `--page <browserPageId>`, which leave the user's visible tab alone.
+
 Run these `orca` commands as ordinary commands; request escalated permissions only after a command fails with `runtime_access_denied`.
 ````
 
