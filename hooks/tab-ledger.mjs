@@ -3,7 +3,9 @@
 // built-in browser tab, so the Agent Roles plugin can close the tab once the worker finishes.
 // It also denies `tab create` / `tab profile clone` into a worktree Orca hides from its worktree list
 // (such tabs never load and later cannot be closed), and closes any recorded tab that landed in one.
-// Apart from that deny it never blocks or fails the tool call: it prints nothing and always exits 0.
+// Wherever its wrapper runs it, it denies `worker-start` with --keep-open or --terminal, and in a worker it
+// denies commands that switch the user's view. Apart from those denies it never blocks or fails the
+// tool call: it prints nothing and always exits 0.
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -23,6 +25,53 @@ const FLAGS = /(?:\s+-\S+(?:\s+[^-\s]\S*)?)*?/.source
 const VERB = new RegExp(`${ORCA}${FLAGS}\\s+(?:${VERBS.map((v) => v.replace(' ', '\\s+')).join('|')})(?=$|[\\s;&|)"'])`)
 
 export const opensTabs = (command) => typeof command === 'string' && VERB.test(command)
+
+// The arguments of each `orca` call in a command: one entry per shell segment that starts with orca.
+export const orcaCalls = (command) => {
+  if (typeof command !== 'string') return []
+  const calls = []
+  for (const segment of command.split(/\n|;|&&|\|\||\||\$\(|`/)) {
+    const m = segment
+      .trim()
+      .replace(/^(?:\w+=\S*\s+)*/, '')
+      .match(/^["']?(?:\$\{?ORCA_CLI_COMMAND(?::-[^}\s]*)?\}?|[^\s"']*\borca(?:\.exe)?)["']?\s+(.*)$/s)
+    if (m) calls.push(m[1])
+  }
+  return calls
+}
+
+// Flags are read outside quoted text, so a flag named in a message body or title does not count.
+const unquoted = (call) => call.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""')
+const flagIn = (call, names) => unquoted(call).match(new RegExp(`(?:^|\\s)--(${names})(?=$|[\\s=])`))?.[1] ?? null
+const SWITCH = /^(?:-\S+(?:\s+[^-\s]\S*)?\s+)*?(?:worktree\s+activate|terminal\s+switch)(?=$|\s)/
+const WORKER_START = /(?:^|\s)orchestration\s+worker-start(?=$|\s)/
+
+const DENY = {
+  switch:
+    'This command switches the view the user is looking at in Orca, and a worker runs in the background while ' +
+    'the user works elsewhere. Drive the built-in browser with `orca tab create` and `--page <browserPageId>`, which ' +
+    "leave the user's visible tab alone. If the task cannot be done without switching the view, report that to the " +
+    'coordinator instead.',
+  'keep-open':
+    'A worker started with --keep-open leaves its chat tab behind after it reports. Start it without --keep-open: ' +
+    "it closes on its own, and the user presses Keep open in the worker's chat to keep it.",
+  terminal:
+    'A role worker starts as a new chat worker so the model and effort of its role apply. Pass --agent (with ' +
+    "the role's --model and --effort) instead of --terminal."
+}
+
+// Why a command must not run, or null: `worker-start` with --keep-open or --terminal in any session,
+// and a view-switching command inside a worker.
+export const policyDenial = (command, terminalHandle) => {
+  for (const call of orcaCalls(command)) {
+    if (WORKER_START.test(call)) {
+      const flag = flagIn(call, 'keep-open|terminal')
+      if (flag) return DENY[flag]
+    }
+    if (String(terminalHandle).startsWith('structworker_') && (SWITCH.test(call) || flagIn(call, 'focus|activate'))) return DENY.switch
+  }
+  return null
+}
 
 const dir = join(process.env.ORCA_AGENT_ROLES_DIR || join(homedir(), '.config', 'orca-agent-roles'), 'tab-ledger')
 const pending = join(dir, 'pending')
@@ -171,7 +220,14 @@ const main = async () => {
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)
   const input = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
-  if (!opensTabs(commandOf(input))) return
+  const denial = input.hook_event_name === 'PreToolUse' ? policyDenial(commandOf(input), handle) : null
+  if (denial) {
+    await print(
+      `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denial } })}\n`
+    )
+    return
+  }
+  if (!handle.startsWith('structworker_') || !opensTabs(commandOf(input))) return
   const id = safe(input.tool_use_id || input.call_id || input.turn_id || 'unknown')
   const snapshot = join(pending, `${id}.json`)
   const event = input.hook_event_name
@@ -241,7 +297,6 @@ export const tabClosed = (stdout) => {
 }
 
 const isEntry = process.argv[1] && import.meta.url.endsWith(process.argv[1].split(/[\\/]/).pop())
-if (isEntry && !handle.startsWith('structworker_')) process.exit(0)
 if (isEntry) {
   const timer = setTimeout(() => process.exit(0), 15000)
   main()

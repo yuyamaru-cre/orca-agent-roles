@@ -38,7 +38,7 @@ Coordinators read the role table and pass each role's agent, model and reasoning
 
 The role table `~/.config/orca-agent-roles/roles.json` holds the agent, model, reasoning effort, and fast setting the user chose in Orca's Settings (Agent Roles plugin) for four roles: `implement`, `verify-ui`, `env-setup`, and `research`. Its values are the user's explicit approval of those settings for that role.
 
-When you run in Orca and the role table exists, you are the coordinator: hand every piece of work below to an Orca worker of its role, and keep for yourself only planning, writing each worker's task, and verifying each report.
+When you run in Orca and the role table exists, do small work yourself and hand work to an Orca worker of its role when the worker earns its cost: independent pieces that can run in parallel, work whose output would crowd your context (a broad investigation, a long browser session), or a review by an agent that has not seen your reasoning. A worker starts without your context and its report needs verifying, so a change that takes a few edits is faster done yourself.
 
 - `implement`: creating or changing files in a project.
 - `verify-ui`: checking behavior by operating a browser, app, or simulator.
@@ -50,13 +50,13 @@ A dispatched worker (its prompt carries Task and Dispatch IDs) does its task its
 To start a role's worker:
 
 1. Read the role's `agent`, `model`, and `effort` from the role table.
-2. Write the task to a file and run `orca orchestration worker-start --environment local --worktree <selector> --agent <agent> --model <model> --effort <effort> --spec-file <file> --task-title "<short title>" --json`. Leave out `--model` when the role's `model` is empty, and leave out `--effort` when it is `default` or when `--model` is left out. Never pass `--terminal` or the role's `launchModel` (`role:<id>`); the plugin applies `launchModel` only to terminal launches.
+2. Write the task to a file and run `orca orchestration worker-start --environment local --worktree <selector> --agent <agent> --model <model> --effort <effort> --spec-file <file> --task-title "<short title>" --json`. Leave out `--model` when the role's `model` is empty, and leave out `--effort` when it is `default` or when `--model` is left out. Start it with `--agent`, not `--terminal` or the role's `launchModel` (`role:<id>`): the plugin applies `launchModel` only to terminal launches.
 3. The worker runs without a terminal tab. Read its output with `orca orchestration worker-read --dispatch <dispatch_id> --source transcript`; `orca terminal` commands do not work on it.
-4. The worker closes on its own after it reports, even when it was started with `--keep-open` or in a new worktree, so do not pass `--keep-open`. To keep a worker's chat, the user presses Keep open in it.
+4. The worker closes on its own after it reports, even in a new worktree, so start it without `--keep-open`. To keep a worker's chat, the user presses Keep open in it.
 
 The role's `fast` setting is not applied this way: the worker takes fast from Orca's chat defaults for its agent and model.
 
-Never switch the user's view in Orca unless the user asked for it: do not run `orca worktree activate`, `orca terminal switch`, or any command with `--focus` or `--activate`, and do not tell a worker to. Drive Orca's built-in browser with `orca tab create` and `--page <browserPageId>`, which leave the user's visible tab alone.
+Switch the user's view in Orca only when the user asked for it: `orca worktree activate`, `orca terminal switch`, and any command with `--focus` or `--activate` switch it, and the Agent Roles hook denies them inside a worker, so leave them out of a worker's task. Drive Orca's built-in browser with `orca tab create` and `--page <browserPageId>`, which leave the user's visible tab alone.
 
 Run these `orca` commands as ordinary commands; request escalated permissions only after a command fails with `runtime_access_denied`.
 ````
@@ -93,24 +93,29 @@ Every 60 seconds (one pass at a time; errors go to `orca plugin logs`, nothing i
 
 ### Tab ledger hook
 
-`hooks/tab-ledger.mjs` is a Claude Code / Codex `PreToolUse` + `PostToolUse` hook (Node.js) that writes the ledger. It does anything only inside an Orca chat worker (`ORCA_TERMINAL_HANDLE` starts with `structworker_`) and only for a shell command that runs `orca` (or `$ORCA_CLI_COMMAND`) with a browser verb that can open a tab (`tab create`, `goto`, `click`, `keypress`, `exec`, `eval`, …). For those it snapshots `orca tab list --worktree all --json` before the command, compares after it, also takes `browserPageId`s from the command output (`tab create`, `effects.newTabs`), and writes one file per tab to `~/.config/orca-agent-roles/tab-ledger/<browserPageId>.json` (`$ORCA_AGENT_ROLES_DIR` overrides the directory) with the worker handle, `ORCA_AGENT_SESSION_ID`, worktree and time.
+`hooks/tab-ledger.mjs` is a Claude Code / Codex `PreToolUse` + `PostToolUse` hook (Node.js) that writes the ledger. It records tabs only inside an Orca chat worker (`ORCA_TERMINAL_HANDLE` starts with `structworker_`) and only for a shell command that runs `orca` (or `$ORCA_CLI_COMMAND`) with a browser verb that can open a tab (`tab create`, `goto`, `click`, `keypress`, `exec`, `eval`, …). For those it snapshots `orca tab list --worktree all --json` before the command, compares after it, also takes `browserPageId`s from the command output (`tab create`, `effects.newTabs`), and writes one file per tab to `~/.config/orca-agent-roles/tab-ledger/<browserPageId>.json` (`$ORCA_AGENT_ROLES_DIR` overrides the directory) with the worker handle, `ORCA_AGENT_SESSION_ID`, worktree and time.
 
 It also keeps tabs out of hidden worktrees:
 
 - `PreToolUse` denies `orca tab create` or `orca tab profile clone` whose `--worktree path:<path>` resolves (through `orca worktree show`) to a worktree that `orca worktree list --json` does not show, and a `tab create` without `--worktree` whose working directory (`cwd` in the hook input) is inside such a worktree, because the CLI defaults to that worktree. The deny reason tells the agent to use a visible worktree, such as the repository's main checkout. It prints `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"..."}}`, which both Claude Code and Codex accept. Other selector kinds (`id:`, `name:`, `branch:`, `active`, …), and any case where a lookup fails, are allowed.
 - `PostToolUse` closes any newly recorded tab whose worktree is not in `orca worktree list` right away, while Orca can still close it, and removes its entry once closed.
 
-Apart from that deny it prints nothing, exits 0 on every error, and gives up after 15 seconds, so it never blocks other tool calls.
+It also enforces two rules of the coordinator instructions, reading only shell segments that start with `orca`:
 
-Copy `hooks/tab-ledger.mjs` somewhere stable (for example `~/.claude/hooks/orca_tab_ledger.mjs`) and register it for both events. The `case` wrapper keeps every other session from starting Node.
+- In any session whose wrapper runs the hook, `PreToolUse` denies `orca orchestration worker-start` with `--keep-open` or `--terminal`.
+- Inside a worker, `PreToolUse` denies commands that switch the user's view: `orca worktree activate`, `orca terminal switch`, and any `orca` command with `--focus` or `--activate`. A coordinator may still run them when the user asks.
+
+Apart from those denies it prints nothing, exits 0 on every error, and gives up after 15 seconds, so it never blocks other tool calls.
+
+Copy `hooks/tab-ledger.mjs` somewhere stable (for example `~/.claude/hooks/orca_tab_ledger.mjs`) and register it for both events. The `case` wrapper keeps sessions that have nothing for the hook from starting Node. The Claude Code wrapper below runs it in every Orca session, so the `worker-start` deny reaches coordinators. The Codex wrapper runs it only in workers: Codex trusts a hook by the hash of its command and Orca copies the hook into its Codex account homes without that trust, so a changed command stops the hook there until it is trusted again.
 
 Claude Code (`~/.claude/settings.json`):
 
 ```json
 {
   "hooks": {
-    "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "timeout": 20, "command": "case \"${ORCA_TERMINAL_HANDLE-}\" in structworker_*) exec node \"$HOME/.claude/hooks/orca_tab_ledger.mjs\";; *) cat >/dev/null;; esac" }] }],
-    "PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "timeout": 20, "command": "case \"${ORCA_TERMINAL_HANDLE-}\" in structworker_*) exec node \"$HOME/.claude/hooks/orca_tab_ledger.mjs\";; *) cat >/dev/null;; esac" }] }]
+    "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "timeout": 20, "command": "case \"${ORCA_TERMINAL_HANDLE-}${ORCA_AGENT_SESSION_ID-}${ORCA_PANE_KEY-}\" in ?*) exec node \"$HOME/.claude/hooks/orca_tab_ledger.mjs\";; *) cat >/dev/null;; esac" }] }],
+    "PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "timeout": 20, "command": "case \"${ORCA_TERMINAL_HANDLE-}${ORCA_AGENT_SESSION_ID-}${ORCA_PANE_KEY-}\" in ?*) exec node \"$HOME/.claude/hooks/orca_tab_ledger.mjs\";; *) cat >/dev/null;; esac" }] }]
   }
 }
 ```
