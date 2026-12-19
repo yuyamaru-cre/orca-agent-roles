@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Claude Code / Codex PreToolUse + PostToolUse hook: records which Orca chat worker opened which
-// built-in browser tab, so the Agent Roles plugin can close the tab once the worker is released.
-// It never blocks or fails the tool call: it prints nothing and always exits 0.
+// built-in browser tab, so the Agent Roles plugin can close the tab once the worker finishes.
+// It also denies `tab create` / `tab profile clone` into a worktree Orca hides from its worktree list
+// (such tabs never load and later cannot be closed), and closes any recorded tab that landed in one.
+// Apart from that deny it never blocks or fails the tool call: it prints nothing and always exits 0.
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 const handle = process.env.ORCA_TERMINAL_HANDLE || ''
 
@@ -27,14 +29,97 @@ const pending = join(dir, 'pending')
 const safe = (s) => String(s).replace(/[^\w.-]/g, '_').slice(0, 120)
 
 const orca = (args) =>
-  new Promise((resolve) => {
+  new Promise((done) => {
     const cli = process.env.ORCA_CLI_COMMAND || 'orca'
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
     execFile(cli, args, { encoding: 'utf8', env, timeout: 5000, maxBuffer: 8 << 20, windowsHide: true }, (error, stdout) =>
-      resolve(error ? null : stdout)
+      done(error ? null : stdout)
     )
   })
+
+const git = (cwd, args) =>
+  new Promise((done) =>
+    execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 3000, windowsHide: true }, (error, stdout) =>
+      done(error ? null : stdout.trim())
+    )
+  )
+
+const trimPath = (p) => (p.length > 1 ? p.replace(/[\\/]+$/, '') : p)
+
+// Paths of the worktrees `orca worktree list --json` shows, or null when the list failed.
+const listedWorktreePaths = async () => {
+  try {
+    const rows = JSON.parse(await orca(['worktree', 'list', '--json'])).result.worktrees
+    return new Set(rows.map((w) => trimPath(String(w.path))))
+  } catch {
+    return null
+  }
+}
+
+// Path Orca resolves a `path:` selector to (hidden worktrees included), or null when it does not.
+const resolvedWorktreePath = async (selector) => {
+  try {
+    const path = JSON.parse(await orca(['worktree', 'show', '--worktree', selector, '--json'])).result.worktree.path
+    return typeof path === 'string' && path ? trimPath(path) : null
+  } catch {
+    return null
+  }
+}
+
+// The worktree path of a tab's `worktreeId` (`<repoId>::<path>`).
+export const worktreePathOf = (worktreeId) => {
+  const id = String(worktreeId ?? '')
+  const at = id.indexOf('::')
+  return at < 0 ? null : trimPath(id.slice(at + 2))
+}
+
+const TARGET = new RegExp(String.raw`${ORCA}${FLAGS}\s+tab\s+(create|profile\s+clone)(?=$|[\s;&|)"'])`, 'g')
+const WORKTREE_FLAG = /--worktree(?:=|\s+)(?:"([^"]*)"|'([^']*)'|([^\s;&|)]+))/
+
+// Each `tab create` / `tab profile clone` in a command with its --worktree selector (null when absent).
+export const tabTargets = (command) => {
+  if (typeof command !== 'string') return []
+  const targets = []
+  for (const m of command.matchAll(TARGET)) {
+    const rest = command.slice(m.index).split(/\n|;|&&|\|\||\|/)[0]
+    const flag = rest.match(WORKTREE_FLAG)
+    targets.push({ verb: m[1].startsWith('create') ? 'create' : 'clone', selector: flag ? (flag[1] ?? flag[2] ?? flag[3]) : null })
+  }
+  return targets
+}
+
+// The path a target must be checked against: a `path:` selector resolved against cwd, or, for a
+// `tab create` without --worktree, the cwd's git top level (the CLI defaults to the cwd's worktree).
+// Any other selector kind yields null and is allowed.
+export const targetPath = (target, cwd, gitTop) => {
+  if (target.selector === null) return target.verb === 'create' && gitTop ? trimPath(gitTop) : null
+  if (!target.selector.startsWith('path:')) return null
+  return trimPath(resolve(cwd || process.cwd(), target.selector.slice(5)))
+}
+
+export const denyReason = (path) =>
+  `Orca hides the worktree ${path}: it is not in \`orca worktree list\`. A browser tab created there never loads, ` +
+  'cannot be used by you, and later cannot be closed. Create the tab in a visible worktree instead, for example ' +
+  "the repository's main checkout shown in `orca worktree list` (`--worktree path:<that path>`)."
+
+// The hidden worktree path a command would create a tab in, or null to allow it.
+const hiddenTarget = async (command, cwd) => {
+  const targets = tabTargets(command)
+  if (!targets.length) return null
+  const listed = await listedWorktreePaths()
+  if (!listed) return null
+  for (const target of targets) {
+    const top = target.selector === null && target.verb === 'create' && cwd ? await git(cwd, ['rev-parse', '--show-toplevel']) : null
+    const path = targetPath(target, cwd, top)
+    if (!path || listed.has(path)) continue
+    const resolved = await resolvedWorktreePath(`path:${path}`)
+    if (resolved && !listed.has(resolved)) return resolved
+  }
+  return null
+}
+
+const print = (text) => new Promise((done) => process.stdout.write(text, () => done()))
 
 const listTabs = async () => {
   const out = await orca(['tab', 'list', '--worktree', 'all', '--json'])
@@ -91,6 +176,14 @@ const main = async () => {
   const snapshot = join(pending, `${id}.json`)
   const event = input.hook_event_name
   if (event === 'PreToolUse') {
+    const hidden = await hiddenTarget(commandOf(input), input.cwd)
+    if (hidden) {
+      const permissionDecisionReason = denyReason(hidden)
+      await print(
+        `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason } })}\n`
+      )
+      return
+    }
     const tabs = await listTabs()
     if (!tabs) return
     await mkdir(pending, { recursive: true })
@@ -126,6 +219,24 @@ const main = async () => {
       worktreeId: tab.worktreeId ?? null,
       recordedAt: new Date().toISOString()
     })
+  }
+  // Safety net: a tab that still landed in a hidden worktree is closed while Orca can still close it.
+  const hidden = [...found].filter(([, tab]) => worktreePathOf(tab.worktreeId))
+  if (!hidden.length) return
+  const listed = await listedWorktreePaths()
+  if (!listed) return
+  for (const [pageId, tab] of hidden) {
+    if (listed.has(worktreePathOf(tab.worktreeId))) continue
+    if (tabClosed(await orca(['tab', 'close', '--page', pageId, '--json']))) await rm(join(dir, `${safe(pageId)}.json`), { force: true })
+  }
+}
+
+export const tabClosed = (stdout) => {
+  try {
+    const output = JSON.parse(stdout)
+    return output.ok === true && output.result?.closed === true
+  } catch {
+    return false
   }
 }
 

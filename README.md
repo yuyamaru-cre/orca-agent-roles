@@ -52,7 +52,7 @@ To start a role's worker:
 1. Read the role's `agent`, `model`, and `effort` from the role table.
 2. Write the task to a file and run `orca orchestration worker-start --environment local --worktree <selector> --agent <agent> --model <model> --effort <effort> --spec-file <file> --task-title "<short title>" --json`. Leave out `--model` when the role's `model` is empty, and leave out `--effort` when it is `default` or when `--model` is left out. Never pass `--terminal` or the role's `launchModel` (`role:<id>`); the plugin applies `launchModel` only to terminal launches.
 3. The worker runs without a terminal tab. Read its output with `orca orchestration worker-read --dispatch <dispatch_id> --source transcript`; `orca terminal` commands do not work on it.
-4. The worker closes on its own after it reports. Add `--keep-open` only when the user will keep talking to it.
+4. The worker closes on its own after it reports, even when it was started with `--keep-open` or in a new worktree, so do not pass `--keep-open`. To keep a worker's chat, the user presses Keep open in it.
 
 The role's `fast` setting is not applied this way: the worker takes fast from Orca's chat defaults for its agent and model.
 
@@ -77,19 +77,30 @@ Changes save to the plugin's settings at once, and the worker rewrites `roles.js
 
 ## Cleanup
 
-Orca leaves two things open after a worker finishes:
+Orca leaves these things open after a worker finishes:
 
 - A worker that sends `worker_done` while a background command it started is still running loses its automatic release. Once the command ends, it stays `reclaimable` with no `autoReleaseAt` for good.
+- A worker started with `--keep-open`, kept with `worker-keep-open`, or started in a new worktree (`worker-start --worktree new-child` or `new-top-level`, which keeps it open by default) stays `retained` with the reason `user_requested` until someone releases it, so its chat tab never closes.
 - Tabs a worker opens in Orca's built-in browser (`orca tab create`, or a click that opens a popup) are not closed on release, and Orca does not record which worker opened a tab.
+- A tab created in a worktree Orca hides (one not in `orca worktree list`) never loads, and after an Orca restart `tab close` answers `browser_tab_not_found` while `tab list` still shows it.
+
+To keep a worker's chat, press **Keep open** in that chat. Orca stores that as `user_kept`, and the plugin never releases it. A coordinator's `--keep-open` and the automatic keep-open of a new-worktree start are released once the worker finishes.
 
 Every 60 seconds (one pass at a time; errors go to `orca plugin logs`, nothing is thrown) the worker:
 
-1. Pages through `orca orchestration worker-list --json --full` (all Runs) and runs `orca orchestration worker-release --dispatch <id> --json` for each worker that is `succeeded` or `failed`, `reclaimable`, has no `autoReleaseAt` and no retained reason, and whose process has exited. A worker whose process is still `live` (for example a dev server) or that is kept open is never touched.
-2. Reads the tab ledger and, for entries whose worker is released or no longer listed, reads `orca tab list --worktree all --json` once. An entry whose tab is not listed (for example a popup Orca closed with its parent) is removed without a close; for a listed one it runs `orca tab close --page <browserPageId> --json` and removes the entry once the tab is closed or Orca answers `browser_tab_not_found` (unloaded tabs in hidden worktrees cannot be closed and are dropped). If the tab list fails, the pass leaves every entry alone. A tab that is not in the ledger is never closed.
+1. Pages through `orca orchestration worker-list --json --full` (all Runs) and runs `orca orchestration worker-release --dispatch <id> --json` for each worker that is `succeeded` or `failed` and either `reclaimable` with no `autoReleaseAt` and no retained reason and a process that has `exited`, or `retained` with the reason exactly `user_requested` and a process that has `exited` or is `live` while `orca orchestration worker-show --dispatch <id> --json` reports `activity` exactly `idle` (a kept-open chat stays live after it reports). A worker that is still running a background task (for example a dev server), whose `worker-show` fails, that is unsettled, or that is retained for any other reason (`user_kept`, `external_terminal`, …) is never touched.
+2. Reads the tab ledger and picks the entries whose worker has finished: every listed row for its handle is `succeeded`, `failed`, `stopped` or `abandoned` or has a released terminal, the handle is no longer listed, or this pass released it. It does not wait for the release. For those it reads `orca tab list --worktree all --json` once. An entry whose tab is not listed (for example a popup Orca closed with its parent) is removed without a close; for a listed one it runs `orca tab close --page <browserPageId> --json` and removes the entry only when Orca answers `closed: true`. A tab that is still listed but cannot be closed keeps its entry, so a later pass retries it, and is logged once. If the tab list fails, the pass leaves every entry alone. A tab that is not in the ledger is never closed.
 
 ### Tab ledger hook
 
-`hooks/tab-ledger.mjs` is a Claude Code / Codex `PreToolUse` + `PostToolUse` hook (Node.js) that writes the ledger. It does anything only inside an Orca chat worker (`ORCA_TERMINAL_HANDLE` starts with `structworker_`) and only for a shell command that runs `orca` (or `$ORCA_CLI_COMMAND`) with a browser verb that can open a tab (`tab create`, `goto`, `click`, `keypress`, `exec`, `eval`, …). For those it snapshots `orca tab list --worktree all --json` before the command, compares after it, also takes `browserPageId`s from the command output (`tab create`, `effects.newTabs`), and writes one file per tab to `~/.config/orca-agent-roles/tab-ledger/<browserPageId>.json` (`$ORCA_AGENT_ROLES_DIR` overrides the directory) with the worker handle, `ORCA_AGENT_SESSION_ID`, worktree and time. It prints nothing, exits 0 on every error, and gives up after 15 seconds, so it never blocks a tool call.
+`hooks/tab-ledger.mjs` is a Claude Code / Codex `PreToolUse` + `PostToolUse` hook (Node.js) that writes the ledger. It does anything only inside an Orca chat worker (`ORCA_TERMINAL_HANDLE` starts with `structworker_`) and only for a shell command that runs `orca` (or `$ORCA_CLI_COMMAND`) with a browser verb that can open a tab (`tab create`, `goto`, `click`, `keypress`, `exec`, `eval`, …). For those it snapshots `orca tab list --worktree all --json` before the command, compares after it, also takes `browserPageId`s from the command output (`tab create`, `effects.newTabs`), and writes one file per tab to `~/.config/orca-agent-roles/tab-ledger/<browserPageId>.json` (`$ORCA_AGENT_ROLES_DIR` overrides the directory) with the worker handle, `ORCA_AGENT_SESSION_ID`, worktree and time.
+
+It also keeps tabs out of hidden worktrees:
+
+- `PreToolUse` denies `orca tab create` or `orca tab profile clone` whose `--worktree path:<path>` resolves (through `orca worktree show`) to a worktree that `orca worktree list --json` does not show, and a `tab create` without `--worktree` whose working directory (`cwd` in the hook input) is inside such a worktree, because the CLI defaults to that worktree. The deny reason tells the agent to use a visible worktree, such as the repository's main checkout. It prints `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"..."}}`, which both Claude Code and Codex accept. Other selector kinds (`id:`, `name:`, `branch:`, `active`, …), and any case where a lookup fails, are allowed.
+- `PostToolUse` closes any newly recorded tab whose worktree is not in `orca worktree list` right away, while Orca can still close it, and removes its entry once closed.
+
+Apart from that deny it prints nothing, exits 0 on every error, and gives up after 15 seconds, so it never blocks other tool calls.
 
 Copy `hooks/tab-ledger.mjs` somewhere stable (for example `~/.claude/hooks/orca_tab_ledger.mjs`) and register it for both events. The `case` wrapper keeps every other session from starting Node.
 

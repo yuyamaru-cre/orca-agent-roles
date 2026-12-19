@@ -4,6 +4,8 @@ import type { RunCli } from './agents'
 
 // Settled states `orca orchestration worker-release` accepts.
 const SETTLED = new Set(['succeeded', 'failed'])
+// Every terminal worker state (Orca's own `worker_state NOT IN (...)` set for unfinished workers).
+const FINISHED = new Set(['succeeded', 'failed', 'stopped', 'abandoned'])
 
 export type WorkerRow = {
   dispatchId: string
@@ -44,33 +46,63 @@ export function parseWorkerPage(stdout: string): { workers: WorkerRow[]; nextCur
   return { workers, nextCursor: str(obj(result.page).nextCursor) || str(result.nextCursor) }
 }
 
-/** Settled workers whose terminal exited but that Orca will never release on its own. */
+const releasable = (w: WorkerRow): boolean => /^ctx_[\w-]+$/.test(w.dispatchId) && SETTLED.has(w.workerState)
+const keptByRequest = (w: WorkerRow): boolean => w.terminalState === 'retained' && w.retainedReason === 'user_requested'
+
+/**
+ * Settled workers whose terminal exited but that Orca will not release on its own: reclaimable ones
+ * without autoReleaseAt, and ones kept open by `--keep-open`, `worker-keep-open` or a start in a new
+ * worktree (`retainedReason` exactly `user_requested`). The chat's Keep open button stores `user_kept`,
+ * which is never released here.
+ */
 export function workersToRelease(workers: WorkerRow[]): WorkerRow[] {
   return workers.filter(
     (w) =>
-      /^ctx_[\w-]+$/.test(w.dispatchId) &&
-      w.terminalState === 'reclaimable' &&
-      !w.autoReleaseAt &&
-      !w.retainedReason &&
-      SETTLED.has(w.workerState) &&
-      w.liveness === 'exited'
+      releasable(w) &&
+      w.liveness === 'exited' &&
+      ((w.terminalState === 'reclaimable' && !w.autoReleaseAt && !w.retainedReason) || keptByRequest(w))
   )
 }
 
 /**
- * Ledger tabs whose worker is gone: its handle is released, or no longer listed at all.
- * `handles` maps each listed handle to its terminal state; `released` are handles this run released.
+ * Settled `user_requested` workers whose chat is still live. A kept-open chat stays live after it
+ * reports, so these are released only when `worker-show` says the worker is idle.
  */
-export function tabsToClose(
-  ledger: LedgerEntry[],
-  handles: Map<string, string>,
-  released: Set<string>
-): LedgerEntry[] {
-  return ledger.filter((entry) => {
-    if (released.has(entry.handle)) return true
-    const state = handles.get(entry.handle)
-    return state === undefined || state === 'released'
-  })
+export const liveKeptWorkers = (workers: WorkerRow[]): WorkerRow[] =>
+  workers.filter((w) => releasable(w) && w.liveness === 'live' && keptByRequest(w))
+
+/** Whether a `worker-show --json` answer reports `activity` exactly `idle` (not a background task). */
+export const workerIdle = (stdout: string): boolean => {
+  try {
+    const output = obj(JSON.parse(stdout))
+    return output.ok === true && obj(output.result).activity === 'idle'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Ledger tabs whose worker is done: every listed row for its handle has finished or is released,
+ * the handle is not listed at all, or this run released it. Closing does not wait for the release.
+ */
+export function tabsToClose(ledger: LedgerEntry[], workers: WorkerRow[], released: Set<string>): LedgerEntry[] {
+  const done = new Map<string, boolean>()
+  for (const w of workers) {
+    if (!w.handle) continue
+    const finished = FINISHED.has(w.workerState) || w.terminalState === 'released'
+    done.set(w.handle, (done.get(w.handle) ?? true) && finished)
+  }
+  return ledger.filter((entry) => released.has(entry.handle) || (done.get(entry.handle) ?? true))
+}
+
+/** Whether a `tab close --json` answer says the tab was closed. */
+export const tabClosed = (stdout: string): boolean => {
+  try {
+    const output = obj(JSON.parse(stdout))
+    return output.ok === true && obj(output.result).closed === true
+  } catch {
+    return false
+  }
 }
 
 /** `browserPageId`s in a `tab list --worktree all --json` result; throws unless the list succeeded. */
@@ -80,9 +112,6 @@ export function listedPages(stdout: string): Set<string> {
   if (!output.ok || !Array.isArray(tabs)) throw new Error('tab list returned no result')
   return new Set(tabs.map((t) => str(obj(t).browserPageId)).filter(Boolean))
 }
-
-/** Whether a failed `tab close` means the tab is already gone. */
-export const tabGone = (message: string): boolean => /browser_tab_not_found|not.found/i.test(message)
 
 export async function readLedger(dir: string): Promise<LedgerEntry[]> {
   let names: string[]
@@ -126,11 +155,28 @@ async function listWorkers(run: RunCli): Promise<WorkerRow[]> {
   return all
 }
 
-/** One janitor pass: release stranded workers, then close the ledger tabs of released workers. */
-export async function sweep(run: RunCli, ledgerDir: string, log: (message: string) => void): Promise<void> {
+/**
+ * One janitor pass: release stranded workers, then close the ledger tabs of finished workers.
+ * An entry is removed only when its tab is no longer listed or `tab close` answered closed; a tab
+ * that stays listed keeps its entry and is logged once per entry (`warned` carries that across passes).
+ */
+export async function sweep(
+  run: RunCli,
+  ledgerDir: string,
+  log: (message: string) => void,
+  warned: Set<string> = new Set()
+): Promise<void> {
   const workers = await listWorkers(run)
   const released = new Set<string>()
-  for (const w of workersToRelease(workers)) {
+  const toRelease = workersToRelease(workers)
+  for (const w of liveKeptWorkers(workers)) {
+    try {
+      if (workerIdle(await run(`orchestration worker-show --dispatch ${w.dispatchId} --json`))) toRelease.push(w)
+    } catch (error) {
+      log(`could not read ${w.dispatchId}, not releasing it: ${String(error)}`)
+    }
+  }
+  for (const w of toRelease) {
     try {
       await run(`orchestration worker-release --dispatch ${w.dispatchId} --json`)
       released.add(w.handle)
@@ -139,9 +185,7 @@ export async function sweep(run: RunCli, ledgerDir: string, log: (message: strin
       log(`could not release ${w.dispatchId}: ${String(error)}`)
     }
   }
-  const handles = new Map<string, string>()
-  for (const w of workers) if (w.handle && !handles.has(w.handle)) handles.set(w.handle, w.terminalState)
-  const candidates = tabsToClose(await readLedger(ledgerDir), handles, released)
+  const candidates = tabsToClose(await readLedger(ledgerDir), workers, released)
   if (candidates.length === 0) return
   let open: Set<string>
   try {
@@ -153,30 +197,36 @@ export async function sweep(run: RunCli, ledgerDir: string, log: (message: strin
   for (const entry of candidates) {
     if (!open.has(entry.browserPageId)) {
       await rm(entry.file, { force: true })
+      warned.delete(entry.file)
       log(`dropped ledger entry ${entry.browserPageId} of ${entry.handle}: tab no longer listed`)
       continue
     }
+    let answer: string
     try {
-      await run(`tab close --page ${entry.browserPageId} --json`)
-      log(`closed tab ${entry.browserPageId} of ${entry.handle}`)
+      answer = await run(`tab close --page ${entry.browserPageId} --json`)
     } catch (error) {
-      if (!tabGone(String(error))) {
-        log(`could not close tab ${entry.browserPageId}: ${String(error)}`)
-        continue
-      }
+      answer = String(error)
     }
-    await rm(entry.file, { force: true })
+    if (tabClosed(answer)) {
+      await rm(entry.file, { force: true })
+      warned.delete(entry.file)
+      log(`closed tab ${entry.browserPageId} of ${entry.handle}`)
+    } else if (!warned.has(entry.file)) {
+      warned.add(entry.file)
+      log(`could not close tab ${entry.browserPageId} of ${entry.handle}; it is still listed, keeping its ledger entry: ${answer}`)
+    }
   }
 }
 
 /** Runs `sweep` every `ms`, never overlapping, logging instead of throwing. */
 export function startJanitor(run: RunCli, ledgerDir: string, log: (message: string) => void, ms = 60_000) {
   let running = false
+  const warned = new Set<string>()
   const tick = async (): Promise<void> => {
     if (running) return
     running = true
     try {
-      await sweep(run, ledgerDir, log)
+      await sweep(run, ledgerDir, log, warned)
     } catch (error) {
       log(`janitor: ${String(error)}`)
     } finally {
