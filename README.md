@@ -11,23 +11,15 @@ An Orca plugin that starts workers with the agent, model, reasoning effort and f
 
 Requires Orca 1.4.248 or later.
 
-1. Add the catalog:
+Install directly from GitHub.
 
-   ```sh
-   orca plugin catalog add yuyamaru-cre/orca-plugin-catalog
-   ```
+```sh
+orca plugin install yuyamaru-cre/orca-agent-roles
+```
 
-   Orca prints the catalog's fingerprint and the same command with `--approve <fingerprint>`. Run that command.
-2. Install the plugin:
+Review the requested permissions. If you accept them, run the command Orca prints with the approval fingerprint. Open **Agent Roles** in the sidebar and choose the settings for each role.
 
-   ```sh
-   orca plugin install yuyamaru-cre.agent-roles
-   ```
-
-   The plugin runs code, so the first run stops with `approval_required`. It lists what the plugin is granted and prints the same command with `--approve <fingerprint>`. Review it, then run that command.
-3. Open the **Agent Roles** panel from Orca's sidebar (bot icon) and choose the agent, model, reasoning effort and fast setting for each role.
-
-A catalog install updates automatically, and Orca shows a notice when it does. A direct Git install (`orca plugin install yuyamaru-cre/orca-agent-roles`) gets no notice and updates only when you run `orca plugin update <plugin-key>` (the key is shown by `orca plugin list`). To move from a Git install to the catalog, run `orca plugin uninstall <plugin-key>`, then install from the catalog as above. To remove the plugin, run `orca plugin uninstall <plugin-key>`.
+Direct Git installs require manual updates. Find the plugin key with `orca plugin list`, then run `orca plugin update <plugin-key>`.
 
 ## Coordinator instructions
 
