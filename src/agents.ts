@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 
 export type Agent = { id: string; name: string; default: boolean }
 export type Effort = { value: string; label: string }
-export type Model = { id: string; label: string; isDefault: boolean; efforts: Effort[] }
+export type Model = { id: string; label: string; isDefault: boolean; supportsFastMode?: boolean; efforts: Effort[] }
 /** Runs an `orca` CLI argument string and resolves with its stdout. */
 export type RunCli = (args: string) => Promise<string>
 
@@ -61,6 +61,7 @@ export async function listModels(run: RunCli, agent: string): Promise<Model[]> {
       id: m.id,
       label: str(m.label) || m.id,
       isDefault: m.isDefault === true,
+      ...(m.supportsFastMode === true ? { supportsFastMode: true } : {}),
       efforts: Array.isArray(m.efforts)
         ? m.efforts
             .filter((e: unknown) => str((e as Effort)?.value) !== '')

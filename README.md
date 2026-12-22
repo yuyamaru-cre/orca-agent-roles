@@ -23,35 +23,17 @@ Direct Git installs require manual updates. Find the plugin key with `orca plugi
 
 ## Coordinator instructions
 
-Coordinators read the role table and pass each role's agent, model and reasoning effort to Orca when they start a worker; the worker starts without a terminal tab. Add the block below to the instructions file of the agent you use as coordinator (for example `CLAUDE.md` for Claude Code or `AGENTS.md` for Codex).
+Use the role launcher from this checkout with an existing local workspace. It reads the current role table and sends one self-contained assignment.
 
-````markdown
-## Orca Worker Roles
+```sh
+node launch-role.mjs implement "path:$PWD" ./task.txt "Implement the change"
+```
 
-The role table `~/.config/orca-agent-roles/roles.json` holds the agent, model, reasoning effort, and fast setting the user chose in Orca's Settings (Agent Roles plugin) for four roles: `implement`, `verify-ui`, `env-setup`, and `research`. Its values are the user's explicit approval of those settings for that role.
+For explicit Claude or Codex speed, the launcher requires a running Agent Roles hook and uses `orca agent launch --surface terminal --model role:<id>`. Orca's structured dispatch cannot carry a speed override. The launcher checks fast support in the model catalog before requesting fast mode. Missing support stops the launch without changing the selected model. Provider restrictions and usage limits can still affect speed.
 
-When you run in Orca and the role table exists, do small work yourself and hand work to an Orca worker of its role when the worker earns its cost: independent pieces that can run in parallel, work whose output would crowd your context (a broad investigation, a long browser session), or a review by an agent that has not seen your reasoning. A worker starts without your context and its report needs verifying, so a change that takes a few edits is faster done yourself.
+This opens a background terminal without requesting focus. Read it with `orca terminal read --terminal <result.outcome.handle> --screen` and close that terminal when the assignment is complete. These terminals have no Dispatch ID, worker mailbox, structured-worker hook guarantees or automatic release. Do not start nested workers or switch the user's view.
 
-- `implement`: creating or changing files in a project.
-- `verify-ui`: checking behavior by operating a browser, app, or simulator.
-- `env-setup`: building, starting, or repairing a development environment.
-- `research`: an investigation the user asked for, or one that reads beyond the files the task names (other code areas, logs, tickets, the web).
-
-A dispatched worker (its prompt carries Task and Dispatch IDs) does its task itself and starts no further workers. Without Orca or the role table, do the work yourself.
-
-To start a role's worker:
-
-1. Read the role's `agent`, `model`, and `effort` from the role table.
-2. Write the task to a file and run `orca orchestration worker-start --environment local --worktree <selector> --agent <agent> --model <model> --effort <effort> --spec-file <file> --task-title "<short title>" --json`. Leave out `--model` when the role's `model` is empty, and leave out `--effort` when it is `default` or when `--model` is left out. Start it with `--agent`, not `--terminal` or the role's `launchModel` (`role:<id>`): the plugin applies `launchModel` only to terminal launches.
-3. The worker runs without a terminal tab. Read its output with `orca orchestration worker-read --dispatch <dispatch_id> --source transcript`; `orca terminal` commands do not work on it.
-4. The worker closes on its own after it reports, even in a new worktree, so start it without `--keep-open`. To keep a worker's chat, the user presses Keep open in it.
-
-The role's `fast` setting is not applied this way: the worker takes fast from Orca's chat defaults for its agent and model.
-
-Switch the user's view in Orca only when the user asked for it: `orca worktree activate`, `orca terminal switch`, and any command with `--focus` or `--activate` switch it, and the Agent Roles hook denies them inside a worker, so leave them out of a worker's task. Drive Orca's built-in browser with `orca tab create` and `--page <browserPageId>`, which leave the user's visible tab alone.
-
-Run these `orca` commands as ordinary commands; request escalated permissions only after a command fails with `runtime_access_denied`.
-````
+Default speed and other agents use `orca orchestration worker-start` with the role's model and effort. Read results with `orca orchestration worker-read --dispatch <result.dispatchId> --source transcript`. The cleanup section below applies to supervised dispatches.
 
 For development, load a local checkout with `orca plugin dev load <this folder>`; test with `orca plugin test <this folder>`.
 

@@ -139,11 +139,13 @@
         effortSelect.onchange = () => save(`${key}Effort`, effortSelect.value)
 
         const fastSupported = FAST_AGENTS.includes(agent)
+        const canEnableFast = (current || (!model && list.find(m => m.isDefault)))?.supportsFastMode === true
         const fastSelect = el('select', { disabled: !fastSupported }, [
           option('default', '変えない', fast === 'default'),
           option('on', 'オン', fast === 'on'),
           option('off', 'オフ', fast === 'off')
         ])
+        fastSelect.options[1].disabled = !canEnableFast
         fastSelect.onchange = () => save(`${key}Fast`, fastSelect.value)
 
         const field = (text, ...nodes) => el('label', {}, [el('span', { textContent: text }), ...nodes])
@@ -154,7 +156,9 @@
           field('推論の強さ', effortSelect),
           field('fast', fastSelect, el('div', {
             className: 'note',
-            textContent: fastSupported ? 'Claude Code の fast には利用クレジットが必要です。' : 'Claude / Codex のみ有効です。'
+            textContent: !fastSupported ? 'Claude / Codex のみ有効です。'
+              : !canEnableFast ? (fast === 'on' ? '高速動作を確認できないため、この設定では起動できません。' : 'モデル一覧で高速動作を確認できません。')
+              : agent === 'claude' ? 'Claude Code の fast には利用クレジットが必要です。' : ''
           }))
         ])
       }

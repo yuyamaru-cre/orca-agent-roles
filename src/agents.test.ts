@@ -12,7 +12,7 @@ const agentsOut = reply({
 const modelsOut = reply({
   agent: 'claude',
   models: [
-    { id: 'claude-opus-5-5', label: 'Opus 5.5', isDefault: true, efforts: [{ value: 'high', label: 'High' }] },
+    { id: 'claude-opus-5-5', label: 'Opus 5.5', isDefault: true, supportsFastMode: true, efforts: [{ value: 'high', label: 'High' }] },
     { id: 'plain', efforts: [] }
   ]
 })
@@ -28,7 +28,7 @@ test('models come back with their efforts and a label', async () => {
   let asked = ''
   const run: RunCli = async (args) => ((asked = args), modelsOut)
   assert.deepEqual(await listModels(run, 'claude'), [
-    { id: 'claude-opus-5-5', label: 'Opus 5.5', isDefault: true, efforts: [{ value: 'high', label: 'High' }] },
+    { id: 'claude-opus-5-5', label: 'Opus 5.5', isDefault: true, supportsFastMode: true, efforts: [{ value: 'high', label: 'High' }] },
     { id: 'plain', label: 'plain', isDefault: false, efforts: [] }
   ])
   assert.equal(asked, 'agent models --agent claude --json')
