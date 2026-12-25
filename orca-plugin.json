@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-roles",
   "name": "Agent Roles",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Starts Orca workers with the agent, model, effort and fast setting chosen per role in Settings.",
   "engines": {
     "orca": ">=1.4.248"

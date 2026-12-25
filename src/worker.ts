@@ -26,8 +26,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       const settings: Settings = await orca.settings.get()
       await mkdir(dir, { recursive: true })
-      await write(claudeFast.on, { fastMode: true })
-      await write(claudeFast.off, { fastMode: false })
+      // Workers rarely idle past five minutes, so the subscription's one-hour cache only raises write cost.
+      const promptCacheTtl = '5m'
+      await write(claudeFast.on, { fastMode: true, promptCacheTtl })
+      await write(claudeFast.off, { fastMode: false, promptCacheTtl })
       await write(join(dir, 'roles.json'), roleTable(settings))
     } catch (error) {
       orca.log(`could not write ${dir}: ${String(error)}`)
