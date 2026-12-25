@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { listAgents, listModels, modelCache, type RunCli } from './agents'
+import { listAgents, listModels, modelCache, resolveCli, type RunCli } from './agents'
 
 const reply = (result: unknown) => JSON.stringify({ ok: true, result })
 const agentsOut = reply({
@@ -48,4 +51,20 @@ test('model lists are cached per agent until refresh', async () => {
   assert.equal(calls, 2)
   await models('codex')
   assert.equal(calls, 3)
+})
+
+test('the bundled CLI is found from the app executable and from the nested plugin runtime', () => {
+  const app = mkdtempSync(join(tmpdir(), 'agent-roles-app-'))
+  const cli = join(app, 'resources', 'bin', process.platform === 'win32' ? 'orca.exe' : 'orca')
+  const saved = process.env.ORCA_CLI_COMMAND
+  delete process.env.ORCA_CLI_COMMAND
+  try {
+    assert.equal(resolveCli(join(app, 'Orca')), 'orca')
+    mkdirSync(join(app, 'resources', 'bin'), { recursive: true })
+    writeFileSync(cli, '')
+    assert.equal(resolveCli(join(app, 'Orca')), `"${cli}"`)
+    assert.equal(resolveCli(join(app, 'resources', 'runtime', 'bun-aot', 'orca-runtime')), `"${cli}"`)
+  } finally {
+    if (saved !== undefined) process.env.ORCA_CLI_COMMAND = saved
+  }
 })

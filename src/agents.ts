@@ -28,11 +28,15 @@ export const runCli: RunCli = (args) =>
     )
   })
 
-function resolveCli(): string {
+export function resolveCli(execPath = process.execPath): string {
   // ORCA_CLI_COMMAND is a shell command line that may carry its own arguments.
   if (process.env.ORCA_CLI_COMMAND) return process.env.ORCA_CLI_COMMAND
-  const bundled = join(dirname(process.execPath), 'resources', 'bin', process.platform === 'win32' ? 'orca.exe' : 'orca')
-  return existsSync(bundled) ? `"${bundled}"` : 'orca'
+  // The worker runs in the app executable or, since Orca 1.4.321, in resources/runtime/bun-aot/orca-runtime.
+  // On Windows a bare `orca` can start the app itself, so the bundled CLI must be found in both layouts.
+  const bundled = ['.', '../../..']
+    .map((up) => join(dirname(execPath), up, 'resources', 'bin', process.platform === 'win32' ? 'orca.exe' : 'orca'))
+    .find((path) => existsSync(path))
+  return bundled ? `"${bundled}"` : 'orca'
 }
 
 const resultOf = (stdout: string): Record<string, unknown> => {
